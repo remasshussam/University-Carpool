@@ -1,0 +1,70 @@
+# Learn more https://docs.github.com/en/get-started/getting-started-with-git/ignoring-files
+
+# dependencies
+node_modules/
+
+# Expo
+.expo/
+dist/
+web-build/
+expo-env.d.ts
+
+# Native
+.kotlin/
+*.orig.*
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+*.apk
+*.aab
+
+# Temporary files
+*.tmp
+*.temp
+*.log
+*.swp
+*~
+Thumbs.db
+
+# Local machine configuration
+.idea/
+
+# Metro
+.metro-health-check*
+
+# debug
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+
+# macOS
+.DS_Store
+*.pem
+
+# local env files
+.env
+.env*.local
+
+# typescript
+*.tsbuildinfo
+
+example
+
+# generated native folders
+/ios
+/android
+
+# Supabase temporary files
+supabase/.temp/
+
+# Empty local backup
+unicarpool_schema_backup.sql
+
+# Unidentified local file
+er.name Remass Hussam
+
+# Local project copies
+src/features/rider/*.zip
+src/features/rider/*.code-workspace
