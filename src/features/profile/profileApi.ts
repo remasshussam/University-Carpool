@@ -1,4 +1,5 @@
 
+import type { Ride, RideRequest } from "@/lib/database.types";
 import { supabase } from "@/lib/supabase";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
@@ -392,5 +393,476 @@ export async function saveEditableProfile(
     throw new Error(
       "Your profile could not be saved. Please try again.",
     );
+  }
+}
+
+export type HistoryRow = HistoryRide & {
+  rideId: string;
+  canRate: boolean;
+  departureTime: number;
+};
+
+export function formatDate(value: string): string {
+  return new Date(value).toLocaleDateString("en-US", {
+    timeZone: "Africa/Cairo",
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+  });
+}
+
+export function formatTime(value: string): string {
+  return new Date(value).toLocaleTimeString("en-US", {
+    timeZone: "Africa/Cairo",
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+  });
+}
+
+export async function fetchRideHistory(): Promise<HistoryRow[]> {
+  const {
+    data: { user },
+    error: authError,
+  } = await supabase.auth.getUser();
+
+  if (authError) {
+    throw new Error(authError.message);
+  }
+
+  if (!user) {
+    throw new Error("Please log in to view your ride history.");
+  }
+
+  const { data: driverData, error: driverError } = await supabase
+    .from("rides")
+    .select("*")
+    .eq("driver_id", user.id)
+    .in("status", ["completed", "canceled"]);
+
+  if (driverError) {
+    throw new Error(driverError.message);
+  }
+
+  const driverRides = (driverData ?? []) as Ride[];
+
+  const { data: requestsData, error: requestsError } = await supabase
+    .from("ride_requests")
+    .select("*")
+    .eq("rider_id", user.id)
+    .in("status", ["accepted", "canceled"]);
+
+  if (requestsError) {
+    throw new Error(requestsError.message);
+  }
+
+  const riderRequests = (requestsData ?? []) as RideRequest[];
+
+  let riderRides: Ride[] = [];
+
+  if (riderRequests.length > 0) {
+    const rideIds = riderRequests.map((request) => request.ride_id);
+
+    const { data, error: ridesError } = await supabase
+      .from("rides")
+      .select("*")
+      .in("id", rideIds);
+
+    if (ridesError) {
+      throw new Error(ridesError.message);
+    }
+
+    riderRides = (data ?? []) as Ride[];
+  }
+
+  const completedRideIds: string[] = [];
+
+  for (const ride of riderRides) {
+    if (ride.status === "completed") {
+      completedRideIds.push(ride.id);
+    }
+  }
+
+  let ratedRideIds: string[] = [];
+
+  if (completedRideIds.length > 0) {
+    const { data: reviewsData, error: reviewsError } = await supabase
+      .from("reviews")
+      .select("ride_id")
+      .eq("reviewer_id", user.id)
+      .in("ride_id", completedRideIds);
+
+    if (reviewsError) {
+      throw new Error(reviewsError.message);
+    }
+
+    ratedRideIds = (reviewsData ?? []).map((review) => review.ride_id);
+  }
+
+  const driverHistory: HistoryRow[] = driverRides.map((ride) => ({
+    id: `driver-${ride.id}`,
+    rideId: ride.id,
+    from: ride.pickup_point,
+    to: ride.dropoff_point,
+    date: formatDate(ride.departure_time),
+    time: formatTime(ride.departure_time),
+    role: "Driver",
+    status: ride.status === "completed" ? "Completed" : "Canceled",
+    otherUser: "",
+    fare: ride.fare,
+    rated: false,
+    canRate: false,
+    departureTime: new Date(ride.departure_time).getTime(),
+  }));
+
+  const riderHistory: HistoryRow[] = [];
+
+  for (const request of riderRequests) {
+    const ride = riderRides.find((item) => item.id === request.ride_id);
+
+    if (!ride) {
+      continue;
+    }
+
+    const canceled =
+      request.status === "canceled" || ride.status === "canceled";
+
+    if (!canceled && ride.status !== "completed") {
+      continue;
+    }
+
+    const rated = ratedRideIds.includes(ride.id);
+
+    riderHistory.push({
+      id: `rider-${request.id}`,
+      rideId: ride.id,
+      from: ride.pickup_point,
+      to: ride.dropoff_point,
+      date: formatDate(ride.departure_time),
+      time: formatTime(ride.departure_time),
+      role: "Rider",
+      status: canceled ? "Canceled" : "Completed",
+      otherUser: "",
+      fare: ride.fare,
+      rated,
+      canRate: !canceled && !rated,
+      departureTime: new Date(ride.departure_time).getTime(),
+    });
+  }
+
+  const history = [...driverHistory, ...riderHistory];
+
+  history.sort((a, b) => b.departureTime - a.departureTime);
+
+  return history;
+}
+
+export async function changePassword(
+  currentPassword: string,
+  newPassword: string,
+): Promise<"changed" | "wrong-current"> {
+  const {
+    data: { user },
+    error: userError,
+  } = await supabase.auth.getUser();
+
+  if (userError) throw new Error(userError.message);
+
+  if (!user?.email) {
+    throw new Error("Unable to verify your account.");
+  }
+
+  const { error: verifyError } = await supabase.auth.signInWithPassword({
+    email: user.email,
+    password: currentPassword,
+  });
+
+  if (verifyError) return "wrong-current";
+
+  const { error: updateError } = await supabase.auth.updateUser({
+    password: newPassword,
+  });
+
+  if (updateError) throw new Error(updateError.message);
+
+  return "changed";
+}
+
+export async function fetchMyReviews(): Promise<DisplayReview[]> {
+  const {
+    data: { user },
+    error: authError,
+  } = await supabase.auth.getUser();
+
+  if (authError) {
+    throw new Error(authError.message);
+  }
+
+  if (!user) {
+    throw new Error("Please log in to view your reviews.");
+  }
+
+  const { data, error: reviewsError } = await supabase
+    .from("reviews")
+    .select("id, reviewer_id, stars, comment, created_at")
+    .eq("reviewed_user_id", user.id)
+    .order("created_at", { ascending: false });
+
+  if (reviewsError) {
+    throw new Error(reviewsError.message);
+  }
+
+  const savedReviews = (data ?? []) as SavedReview[];
+  const reviewerIds = savedReviews.map((review) => review.reviewer_id);
+
+  let profiles: {
+    id: string;
+    full_name: string | null;
+  }[] = [];
+
+  if (reviewerIds.length > 0) {
+    const { data: profileData, error: profileError } = await supabase
+      .from("profiles")
+      .select("id, full_name")
+      .in("id", reviewerIds);
+
+    if (profileError) {
+      throw new Error(profileError.message);
+    }
+
+    profiles = profileData ?? [];
+  }
+
+  const result: DisplayReview[] = savedReviews.map((review) => {
+    const profile = profiles.find(
+      (item) => item.id === review.reviewer_id,
+    );
+
+    return {
+      ...review,
+      from: profile?.full_name || "Uni Carpool User",
+      date: new Date(review.created_at).toLocaleDateString("en-US", {
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+      }),
+    };
+  });
+  return result;
+}
+
+export type SavedReview = {
+  id: string;
+  reviewer_id: string;
+  stars: number;
+  comment: string;
+  created_at: string;
+};
+
+export type DisplayReview = SavedReview & {
+  from: string;
+  date: string;
+};
+
+export type RatingRide = {
+  rideId: string;
+  reviewedUserId: string;
+  name: string;
+  from: string;
+  to: string;
+  date: string;
+  isDriverRating: boolean;
+};
+
+export async function fetchRideToRate(
+  rideId: string,
+  reviewedUserId: string | undefined,
+): Promise<RatingRide> {
+  const {
+    data: { user },
+    error: authError,
+  } = await supabase.auth.getUser();
+
+  if (authError) {
+    throw new Error(authError.message);
+  }
+
+  if (!user) {
+    throw new Error("Please log in to rate this ride.");
+  }
+
+  const { data: rideData, error: rideError } = await supabase
+    .from("rides")
+    .select("*")
+    .eq("id", rideId)
+    .maybeSingle();
+
+  if (rideError) {
+    throw new Error(rideError.message);
+  }
+
+  if (!rideData) {
+    throw new Error("Ride not found.");
+  }
+
+  const savedRide = rideData as Ride;
+
+  if (savedRide.status !== "completed") {
+    throw new Error("Only completed rides can be rated.");
+  }
+
+  const isDriverRating = savedRide.driver_id === user.id;
+
+  let targetId = "";
+
+  if (isDriverRating) {
+    if (!reviewedUserId) {
+      throw new Error("Please select the rider you want to rate.");
+    }
+
+    const { data: request, error: requestError } = await supabase
+      .from("ride_requests")
+      .select("id")
+      .eq("ride_id", rideId)
+      .eq("rider_id", reviewedUserId)
+      .eq("status", "accepted")
+      .maybeSingle();
+
+    if (requestError) {
+      throw new Error(requestError.message);
+    }
+
+    if (!request) {
+      throw new Error("This rider was not accepted on the ride.");
+    }
+
+    targetId = reviewedUserId;
+  } else {
+    if (reviewedUserId && reviewedUserId !== savedRide.driver_id) {
+      throw new Error("You cannot rate this user for this ride.");
+    }
+
+    const { data: request, error: requestError } = await supabase
+      .from("ride_requests")
+      .select("id")
+      .eq("ride_id", rideId)
+      .eq("rider_id", user.id)
+      .eq("status", "accepted")
+      .maybeSingle();
+
+    if (requestError) {
+      throw new Error(requestError.message);
+    }
+
+    if (!request) {
+      throw new Error("You were not accepted on this ride.");
+    }
+
+    targetId = savedRide.driver_id;
+  }
+
+  const { data: existing, error: existingError } = await supabase
+    .from("reviews")
+    .select("id")
+    .eq("ride_id", rideId)
+    .eq("reviewer_id", user.id)
+    .eq("reviewed_user_id", targetId)
+    .maybeSingle();
+
+  if (existingError) {
+    throw new Error(existingError.message);
+  }
+
+  if (existing) {
+    throw new Error("You already rated this ride.");
+  }
+
+  const { data: profile, error: profileError } = await supabase
+    .from("profiles")
+    .select("full_name")
+    .eq("id", targetId)
+    .maybeSingle();
+
+  if (profileError) {
+    throw new Error(profileError.message);
+  }
+
+  if (!profile) {
+    throw new Error("The user's profile could not be found.");
+  }
+
+  return {
+    rideId,
+    reviewedUserId: targetId,
+    name: profile.full_name?.trim() || "Uni Carpool User",
+    from: savedRide.pickup_point,
+    to: savedRide.dropoff_point,
+    date: new Date(savedRide.departure_time).toLocaleDateString(
+      "en-US",
+      {
+        timeZone: "Africa/Cairo",
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+      },
+    ),
+    isDriverRating,
+  };
+}
+
+export async function submitReview(
+  rideId: string,
+  reviewedUserId: string,
+  stars: number,
+  comment: string,
+  tags: string[],
+): Promise<void> {
+  const {
+    data: { user },
+    error: authError,
+  } = await supabase.auth.getUser();
+
+  if (authError) {
+    throw new Error(authError.message);
+  }
+
+  if (!user) {
+    throw new Error("Please log in to submit your rating.");
+  }
+
+  const reviewText = [
+    comment.trim(),
+    tags.length > 0 ? tags.join(", ") : "",
+  ]
+    .filter((text) => text !== "")
+    .join("\n");
+
+  const { error: saveError } = await supabase.from("reviews").insert({
+    ride_id: rideId,
+    reviewer_id: user.id,
+    reviewed_user_id: reviewedUserId,
+    stars,
+    comment: reviewText,
+  });
+
+  if (saveError) {
+    if (saveError.code === "23505") {
+      throw new Error("You already rated this ride.");
+    }
+
+    throw new Error(saveError.message);
+  }
+}
+
+export async function deleteMyAccount(): Promise<void> {
+  const { error } = await supabase.rpc("delete_own_account");
+
+  if (error) throw new Error(error.message);
+
+  const keys = await AsyncStorage.getAllKeys();
+  const appKeys = keys.filter((key) => key.startsWith("unicarpool_"));
+
+  if (appKeys.length > 0) {
+    await AsyncStorage.multiRemove(appKeys);
   }
 }

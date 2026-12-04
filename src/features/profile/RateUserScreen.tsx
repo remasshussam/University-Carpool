@@ -1,7 +1,5 @@
 import PrimaryButton from "@/components/AppButton";
 import { showDialog } from "@/components/AppDialog";
-import type { Ride } from "@/lib/database.types";
-import { supabase } from "@/lib/supabase";
 import type { RootStackParamList } from "@/navigation/AppNavigator";
 import { Ionicons } from "@expo/vector-icons";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
@@ -14,19 +12,14 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { getInitials } from "./profileApi";
+import {
+  fetchRideToRate,
+  getInitials,
+  submitReview,
+  type RatingRide,
+} from "./profileApi";
 
 type Props = NativeStackScreenProps<RootStackParamList, "RateUser">;
-
-type RatingRide = {
-  rideId: string;
-  reviewedUserId: string;
-  name: string;
-  from: string;
-  to: string;
-  date: string;
-  isDriverRating: boolean;
-};
 
 const LABELS = [
   "Tap a star to rate",
@@ -72,137 +65,10 @@ export default function RateUserScreen({ navigation, route }: Props) {
       setComment("");
 
       try {
-        const {
-          data: { user },
-          error: authError,
-        } = await supabase.auth.getUser();
-
-        if (authError) {
-          throw new Error(authError.message);
-        }
-
-        if (!user) {
-          throw new Error("Please log in to rate this ride.");
-        }
-
-        const { data: rideData, error: rideError } = await supabase
-          .from("rides")
-          .select("*")
-          .eq("id", rideId)
-          .maybeSingle();
-
-        if (rideError) {
-          throw new Error(rideError.message);
-        }
-
-        if (!rideData) {
-          throw new Error("Ride not found.");
-        }
-
-        const savedRide = rideData as Ride;
-
-        if (savedRide.status !== "completed") {
-          throw new Error("Only completed rides can be rated.");
-        }
-
-        const isDriverRating = savedRide.driver_id === user.id;
-
-        let targetId = "";
-
-        if (isDriverRating) {
-          if (!reviewedUserId) {
-            throw new Error("Please select the rider you want to rate.");
-          }
-
-          const { data: request, error: requestError } = await supabase
-            .from("ride_requests")
-            .select("id")
-            .eq("ride_id", rideId)
-            .eq("rider_id", reviewedUserId)
-            .eq("status", "accepted")
-            .maybeSingle();
-
-          if (requestError) {
-            throw new Error(requestError.message);
-          }
-
-          if (!request) {
-            throw new Error("This rider was not accepted on the ride.");
-          }
-
-          targetId = reviewedUserId;
-        } else {
-          if (reviewedUserId && reviewedUserId !== savedRide.driver_id) {
-            throw new Error("You cannot rate this user for this ride.");
-          }
-
-          const { data: request, error: requestError } = await supabase
-            .from("ride_requests")
-            .select("id")
-            .eq("ride_id", rideId)
-            .eq("rider_id", user.id)
-            .eq("status", "accepted")
-            .maybeSingle();
-
-          if (requestError) {
-            throw new Error(requestError.message);
-          }
-
-          if (!request) {
-            throw new Error("You were not accepted on this ride.");
-          }
-
-          targetId = savedRide.driver_id;
-        }
-
-        const { data: existing, error: existingError } = await supabase
-          .from("reviews")
-          .select("id")
-          .eq("ride_id", rideId)
-          .eq("reviewer_id", user.id)
-          .eq("reviewed_user_id", targetId)
-          .maybeSingle();
-
-        if (existingError) {
-          throw new Error(existingError.message);
-        }
-
-        if (existing) {
-          throw new Error("You already rated this ride.");
-        }
-
-        const { data: profile, error: profileError } = await supabase
-          .from("profiles")
-          .select("full_name")
-          .eq("id", targetId)
-          .maybeSingle();
-
-        if (profileError) {
-          throw new Error(profileError.message);
-        }
-
-        if (!profile) {
-          throw new Error("The user's profile could not be found.");
-        }
+        const result = await fetchRideToRate(rideId, reviewedUserId);
 
         if (active) {
-          setRide({
-            rideId,
-            reviewedUserId: targetId,
-            name: profile.full_name?.trim() || "Uni Carpool User",
-            from: savedRide.pickup_point,
-            to: savedRide.dropoff_point,
-            date: new Date(savedRide.departure_time).toLocaleDateString(
-              "en-US",
-              {
-                timeZone: "Africa/Cairo",
-                month: "short",
-                day: "numeric",
-                year: "numeric",
-              },
-            ),
-            isDriverRating,
-          });
+          setRide(result);
         }
       } catch (err) {
         if (active) {
@@ -246,41 +112,13 @@ export default function RateUserScreen({ navigation, route }: Props) {
     setError("");
 
     try {
-      const {
-        data: { user },
-        error: authError,
-      } = await supabase.auth.getUser();
-
-      if (authError) {
-        throw new Error(authError.message);
-      }
-
-      if (!user) {
-        throw new Error("Please log in to submit your rating.");
-      }
-
-      const reviewText = [
-        comment.trim(),
-        tags.length > 0 ? tags.join(", ") : "",
-      ]
-        .filter((text) => text !== "")
-        .join("\n");
-
-      const { error: saveError } = await supabase.from("reviews").insert({
-        ride_id: ride.rideId,
-        reviewer_id: user.id,
-        reviewed_user_id: ride.reviewedUserId,
+      await submitReview(
+        ride.rideId,
+        ride.reviewedUserId,
         stars,
-        comment: reviewText,
-      });
-
-      if (saveError) {
-        if (saveError.code === "23505") {
-          throw new Error("You already rated this ride.");
-        }
-
-        throw new Error(saveError.message);
-      }
+        comment,
+        tags,
+      );
 
       showDialog({
         tone: "success",

@@ -178,3 +178,291 @@ export async function cancelRideRequest(requestId: string): Promise<void> {
     throw new Error(error.message);
   }
 }
+
+export async function getMyRequests(): Promise<DisplayRequest[]> {
+  const {
+    data: { user },
+    error: authError,
+  } = await supabase.auth.getUser();
+
+  if (authError) {
+    throw new Error(authError.message);
+  }
+
+  if (!user) {
+    throw new Error("Please log in to view your requests.");
+  }
+
+  const { data: requestData, error: requestError } = await supabase
+    .from("ride_requests")
+    .select("id, ride_id, status, created_at")
+    .eq("rider_id", user.id)
+    .order("created_at", { ascending: false });
+
+  if (requestError) {
+    throw new Error(requestError.message);
+  }
+
+  const savedRequests = requestData ?? [];
+
+  if (savedRequests.length === 0) {
+    return [];
+  }
+
+  const rideIds = savedRequests.map((request) => request.ride_id);
+
+  const { data: rideData, error: rideError } = await supabase
+    .from("rides")
+    .select(
+      "id, driver_id, pickup_point, dropoff_point, departure_time, fare",
+    )
+    .in("id", rideIds);
+
+  if (rideError) {
+    throw new Error(rideError.message);
+  }
+
+  const savedRides = rideData ?? [];
+  const driverIds = savedRides.map((ride) => ride.driver_id);
+
+  let driverProfiles: {
+    id: string;
+    full_name: string | null;
+  }[] = [];
+
+  if (driverIds.length > 0) {
+    const { data: profileData, error: profileError } = await supabase
+      .from("profiles")
+      .select("id, full_name")
+      .in("id", driverIds);
+
+    if (profileError) {
+      throw new Error(profileError.message);
+    }
+
+    driverProfiles = profileData ?? [];
+  }
+
+  const results: DisplayRequest[] = savedRequests.map((request) => {
+    const ride = savedRides.find((item) => item.id === request.ride_id);
+
+    const profile = driverProfiles.find(
+      (item) => item.id === ride?.driver_id,
+    );
+
+    const date = ride ? new Date(ride.departure_time) : null;
+
+    const status: Status =
+      request.status === "canceled" || request.status === "cancelled"
+        ? "cancelled"
+        : request.status === "accepted"
+          ? "accepted"
+          : request.status === "rejected"
+            ? "rejected"
+            : "pending";
+
+    return {
+      id: request.id,
+      rideId: request.ride_id,
+      driver: profile?.full_name?.trim() || "Driver",
+      from: ride?.pickup_point ?? "Unavailable",
+      to: ride?.dropoff_point ?? "Unavailable",
+      date: date ? date.toLocaleDateString() : "-",
+      time: date
+        ? date.toLocaleTimeString([], {
+            hour: "2-digit",
+            minute: "2-digit",
+          })
+        : "-",
+      fare: ride?.fare ?? 0,
+      status,
+    };
+  });
+
+  return results;
+}
+
+export type Status = "pending" | "accepted" | "rejected" | "cancelled";
+
+export type DisplayRequest = {
+  id: string;
+  rideId: string;
+  driver: string;
+  from: string;
+  to: string;
+  date: string;
+  time: string;
+  fare: number;
+  status: Status;
+};
+
+export type Notification = {
+  id: string;
+  user_id: string;
+  title: string;
+  body: string;
+  type: string;
+  ride_id: string | null;
+  request_id: string | null;
+  is_read: boolean;
+  created_at: string;
+};
+
+export async function getMyNotifications(): Promise<{
+  userId: string;
+  notifications: Notification[];
+}> {
+  const {
+    data: { user },
+    error: authError,
+  } = await supabase.auth.getUser();
+
+  if (authError) throw new Error(authError.message);
+
+  if (!user) {
+    throw new Error("Please log in to view notifications.");
+  }
+
+  const { data, error } = await supabase
+    .from("notifications")
+    .select("*")
+    .eq("user_id", user.id)
+    .order("created_at", { ascending: false });
+
+  if (error) throw new Error(error.message);
+
+  return {
+    userId: user.id,
+    notifications: (data ?? []) as Notification[],
+  };
+}
+
+export async function markNotificationRead(
+  id: string,
+  userId: string,
+): Promise<void> {
+  const { error } = await supabase
+    .from("notifications")
+    .update({ is_read: true })
+    .eq("id", id)
+    .eq("user_id", userId);
+
+  if (error) throw new Error(error.message);
+}
+
+export async function markAllNotificationsRead(userId: string): Promise<void> {
+  const { error } = await supabase
+    .from("notifications")
+    .update({ is_read: true })
+    .eq("user_id", userId)
+    .eq("is_read", false);
+
+  if (error) throw new Error(error.message);
+}
+
+export async function getHomeRides(): Promise<HomeRide[]> {
+  const { data, error: ridesError } = await supabase
+    .from("rides")
+    .select(
+      "id, driver_id, pickup_point, dropoff_point, departure_time, fare, available_seats",
+    )
+    .eq("status", "active")
+    .gt("departure_time", new Date().toISOString())
+    .gt("available_seats", 0)
+    .order("departure_time", { ascending: true });
+
+  if (ridesError) {
+    throw new Error(ridesError.message);
+  }
+
+  const availableRides = (data ?? []) as RideRow[];
+  const driverIds = availableRides.map((ride) => ride.driver_id);
+
+  let profiles: {
+    id: string;
+    full_name: string | null;
+  }[] = [];
+
+  let reviews: {
+    reviewed_user_id: string;
+    stars: number;
+  }[] = [];
+
+  if (driverIds.length > 0) {
+    const { data: profileData, error: profileError } = await supabase
+      .from("profiles")
+      .select("id, full_name")
+      .in("id", driverIds);
+
+    if (profileError) {
+      throw new Error(profileError.message);
+    }
+
+    profiles = profileData ?? [];
+
+    const { data: reviewData, error: reviewError } = await supabase
+      .from("reviews")
+      .select("reviewed_user_id, stars")
+      .in("reviewed_user_id", driverIds);
+
+    if (reviewError) {
+      throw new Error(reviewError.message);
+    }
+
+    reviews = reviewData ?? [];
+  }
+
+  const formattedRides: HomeRide[] = availableRides.map((ride) => {
+    const profile = profiles.find((item) => item.id === ride.driver_id);
+
+    let totalRating = 0;
+    let ratingCount = 0;
+
+    for (const review of reviews) {
+      if (review.reviewed_user_id === ride.driver_id) {
+        totalRating = totalRating + review.stars;
+        ratingCount = ratingCount + 1;
+      }
+    }
+
+    let rating: number | null = null;
+
+    if (ratingCount > 0) {
+      rating = totalRating / ratingCount;
+    }
+
+    return {
+      id: ride.id,
+      driver: profile?.full_name?.trim() || "Uni Carpool Driver",
+      rating,
+      from: ride.pickup_point,
+      to: ride.dropoff_point,
+      departureTime: ride.departure_time,
+      price: Number(ride.fare),
+      seats: ride.available_seats,
+    };
+  });
+
+  return formattedRides;
+}
+
+export type HomeRide = {
+  id: string;
+  driver: string;
+  rating: number | null;
+  from: string;
+  to: string;
+  departureTime: string;
+  price: number;
+  seats: number;
+};
+
+export type RideRow = {
+  id: string;
+  driver_id: string;
+  pickup_point: string;
+  dropoff_point: string;
+  departure_time: string;
+  fare: number;
+  available_seats: number;
+};

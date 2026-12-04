@@ -16,27 +16,14 @@ import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { showDialog } from "@/components/AppDialog";
-import { supabase } from "@/lib/supabase";
+import {
+  completeRideAsDriver,
+  getRideForCompletion,
+  type AcceptedRider,
+  type RideDetails,
+} from "./rideExperienceApi";
 import type { RootStackParamList } from "@/navigation/navigationRef";
 import { formatRideDate, formatRideTime, formatFare } from "@/lib/formatters";
-
-type RideDetails = {
-  id: string;
-  driver_id: string;
-  pickup_point: string;
-  dropoff_point: string;
-  departure_time: string;
-  fare: number;
-  total_seats: number;
-  available_seats: number;
-  status: string;
-};
-
-type AcceptedRider = {
-  id: string;
-  name: string;
-  rated: boolean;
-};
 
 export default function RideCompletionScreen() {
   const navigation =
@@ -63,93 +50,11 @@ export default function RideCompletionScreen() {
         throw new Error("Ride ID is missing.");
       }
 
-      const {
-        data: { user },
-        error: authError,
-      } = await supabase.auth.getUser();
+      const result = await getRideForCompletion(rideId);
 
-      if (authError) {
-        throw new Error(authError.message);
-      }
-
-      if (!user) {
-        throw new Error("Please log in.");
-      }
-
-      const { data: rideData, error: rideError } = await supabase
-        .from("rides")
-        .select(
-          "id, driver_id, pickup_point, dropoff_point, departure_time, fare, total_seats, available_seats, status",
-        )
-        .eq("id", rideId)
-        .single();
-
-      if (rideError) {
-        throw new Error(rideError.message);
-      }
-
-      if (!rideData) {
-        throw new Error("Ride not found.");
-      }
-
-      if (rideData.driver_id !== user.id) {
-        throw new Error("Only the ride driver can complete this ride.");
-      }
-
-      setRide(rideData);
+      setRide(result.ride);
       setCurrentTime(Date.now());
-
-      const { data: requests, error: requestsError } = await supabase
-        .from("ride_requests")
-        .select("rider_id")
-        .eq("ride_id", rideId)
-        .eq("status", "accepted");
-
-      if (requestsError) {
-        throw new Error(requestsError.message);
-      }
-
-      const riderIds = [
-        ...new Set((requests ?? []).map((request) => request.rider_id)),
-      ];
-
-      if (riderIds.length === 0) {
-        setRiders([]);
-        return;
-      }
-
-      const { data: profiles, error: profilesError } = await supabase
-        .from("profiles")
-        .select("id, full_name")
-        .in("id", riderIds);
-
-      if (profilesError) {
-        throw new Error(profilesError.message);
-      }
-
-      const { data: reviews, error: reviewsError } = await supabase
-        .from("reviews")
-        .select("reviewed_user_id")
-        .eq("ride_id", rideId)
-        .eq("reviewer_id", user.id);
-
-      if (reviewsError) {
-        throw new Error(reviewsError.message);
-      }
-
-      const acceptedRiders = riderIds.map((id) => {
-        const profile = (profiles ?? []).find((item) => item.id === id);
-
-        return {
-          id,
-          name: profile?.full_name?.trim() || "Uni Carpool User",
-          rated: (reviews ?? []).some(
-            (review) => review.reviewed_user_id === id,
-          ),
-        };
-      });
-
-      setRiders(acceptedRiders);
+      setRiders(result.riders);
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Unable to load ride details.",
@@ -183,16 +88,7 @@ export default function RideCompletionScreen() {
     setCompleting(true);
 
     try {
-      const { error: completeError } = await supabase.rpc(
-        "driver_complete_ride",
-        {
-          p_ride_id: ride.id,
-        },
-      );
-
-      if (completeError) {
-        throw new Error(completeError.message);
-      }
+      await completeRideAsDriver(ride.id);
 
       setRide({
         ...ride,

@@ -11,21 +11,10 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { getAvailableRides, type AvailableRide } from "./riderApi";
+import { searchRides } from "./rideSearch";
 
 type Props = {
   onRidePress: (rideId: number | string) => void;
-};
-
-type DisplayRide = {
-  id: string;
-  driver: string;
-  rating: number | null;
-  from: string;
-  to: string;
-  time: string;
-  seats: number;
-  price: number;
-  departureTime: string;
 };
 
 export default function SearchRidesScreen({ onRidePress }: Props) {
@@ -71,45 +60,7 @@ export default function SearchRidesScreen({ onRidePress }: Props) {
     }, [loadRides]),
   );
 
-  const query = search.trim().toLowerCase();
-
-  const results: DisplayRide[] = realRides
-    .filter(
-      (ride) =>
-        ride.pickup_point.toLowerCase().includes(query) ||
-        ride.dropoff_point.toLowerCase().includes(query) ||
-        ride.driver_name.toLowerCase().includes(query),
-    )
-    .map((ride) => ({
-      id: ride.id,
-      driver: ride.driver_name,
-      rating: ride.driver_rating,
-      from: ride.pickup_point,
-      to: ride.dropoff_point,
-      time: new Date(ride.departure_time).toLocaleString("en-EG", {
-        month: "short",
-        day: "numeric",
-        hour: "numeric",
-        minute: "2-digit",
-      }),
-      seats: ride.available_seats,
-      price: ride.fare,
-      departureTime: ride.departure_time,
-    }))
-    .sort((a, b) => {
-      if (sortBy === "cheapest") {
-        return a.price - b.price;
-      }
-
-      if (sortBy === "top") {
-        return (b.rating ?? -1) - (a.rating ?? -1);
-      }
-
-      return (
-        new Date(a.departureTime).getTime() -
-        new Date(b.departureTime).getTime()
-      );
-    });
+  const results = searchRides(realRides, search, sortBy);
 
   return (
     <SafeAreaView className="flex-1 bg-[#F5F8FC]" edges={["top"]}>

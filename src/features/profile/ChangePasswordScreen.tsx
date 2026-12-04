@@ -11,10 +11,14 @@ import { Ionicons } from "@expo/vector-icons";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import type { RootStackParamList } from "@/navigation/AppNavigator";
 import { AppButton } from "@/components/AppButton";
-import { supabase } from "@/lib/supabase";
+import { changePassword } from "./profileApi";
+import {
+  getPasswordRules,
+  validatePasswordChange,
+  type PasswordField,
+} from "./passwordValidation";
 
 type Props = NativeStackScreenProps<RootStackParamList, "ChangePassword">;
-type Field = "current" | "next" | "confirm";
 
 export default function ChangePasswordScreen({ navigation }: Props) {
   const [current, setCurrent] = useState("");
@@ -22,33 +26,14 @@ export default function ChangePasswordScreen({ navigation }: Props) {
   const [confirm, setConfirm] = useState("");
   const [show, setShow] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [errors, setErrors] = useState<Partial<Record<Field, string>>>({});
+  const [errors, setErrors] = useState<Partial<Record<PasswordField, string>>>({});
 
-  const rules = [
-    { label: "At least 8 characters", met: next.length >= 8 },
-    { label: "Contains a number", met: /\d/.test(next) },
-    {
-      label: "Different from your current password",
-      met: next.length > 0 && next !== current,
-    },
-  ];
+  const rules = getPasswordRules(current, next);
 
   async function handleSave() {
     if (saving) return;
 
-    const newErrors: Partial<Record<Field, string>> = {};
-
-    if (!current) {
-      newErrors.current = "Enter your current password";
-    }
-
-    if (!rules.every((rule) => rule.met)) {
-      newErrors.next = "New password does not meet the rules below";
-    }
-
-    if (confirm !== next) {
-      newErrors.confirm = "Passwords do not match";
-    }
+    const newErrors = validatePasswordChange(current, next, confirm);
 
     setErrors(newErrors);
 
@@ -57,34 +42,14 @@ export default function ChangePasswordScreen({ navigation }: Props) {
     setSaving(true);
 
     try {
-      const {
-        data: { user },
-        error: userError,
-      } = await supabase.auth.getUser();
+      const result = await changePassword(current, next);
 
-      if (userError) throw userError;
-
-      if (!user?.email) {
-        throw new Error("Unable to verify your account.");
-      }
-
-      const { error: verifyError } = await supabase.auth.signInWithPassword({
-        email: user.email,
-        password: current,
-      });
-
-      if (verifyError) {
+      if (result === "wrong-current") {
         setErrors({
           current: "Current password is incorrect",
         });
         return;
       }
-
-      const { error: updateError } = await supabase.auth.updateUser({
-        password: next,
-      });
-
-      if (updateError) throw updateError;
 
       setCurrent("");
       setNext("");

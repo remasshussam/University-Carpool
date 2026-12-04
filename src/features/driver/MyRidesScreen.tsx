@@ -2,11 +2,15 @@ import { AppButton } from "@/components/AppButton";
 import { RideCard } from "@/components/RideCard";
 import { EmptyState } from "@/features/driver/components/EmptyState";
 import { RideStatusBadge } from "@/features/driver/components/RideStatusBadge";
-import { getDriverRides } from "@/features/driver/driverApi";
+import {
+  getAcceptedRiders,
+  getDriverRides,
+  UUID_PATTERN,
+  type AcceptedRider,
+} from "@/features/driver/driverApi";
 import { readParam } from "@/features/driver/navigationParams";
 import type { RideListTab } from "@/features/driver/types";
 import type { Ride } from "@/lib/database.types";
-import { supabase } from "@/lib/supabase";
 import {
   navigateToCreateRide,
   navigateToEditCancelRide,
@@ -34,21 +38,11 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-type AcceptedRider = {
-  id: string;
-  rideId: string;
-  name: string;
-  rated: boolean;
-};
-
 const TABS: { id: RideListTab; label: string }[] = [
   { id: "upcoming", label: "Upcoming" },
   { id: "completed", label: "Completed" },
   { id: "canceled", label: "Canceled" },
 ];
-
-const UUID_PATTERN =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function parseTab(value: string | undefined): RideListTab | null {
   if (value === "upcoming" || value === "completed" || value === "canceled") {
@@ -62,82 +56,6 @@ function matchesTab(ride: Ride, tab: RideListTab): boolean {
   if (tab === "completed") return ride.status === "completed";
   if (tab === "canceled") return ride.status === "canceled";
   return ride.status === "active";
-}
-
-async function getAcceptedRiders(
-  completedRides: Ride[],
-): Promise<AcceptedRider[]> {
-  const rideIds = completedRides
-    .filter((ride) => ride.status === "completed" && UUID_PATTERN.test(ride.id))
-    .map((ride) => ride.id);
-
-  if (rideIds.length === 0) return [];
-
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser();
-
-  if (authError) throw new Error(authError.message);
-  if (!user) throw new Error("Please log in.");
-
-  const { data: requests, error: requestsError } = await supabase
-    .from("ride_requests")
-    .select("ride_id, rider_id")
-    .in("ride_id", rideIds)
-    .eq("status", "accepted");
-
-  if (requestsError) throw new Error(requestsError.message);
-  if (!requests || requests.length === 0) return [];
-
-  const riderIds = [...new Set(requests.map((request) => request.rider_id))];
-
-  const { data: profiles, error: profilesError } = await supabase
-    .from("profiles")
-    .select("id, full_name")
-    .in("id", riderIds);
-
-  if (profilesError) throw new Error(profilesError.message);
-
-  const { data: reviews, error: reviewsError } = await supabase
-    .from("reviews")
-    .select("ride_id, reviewed_user_id")
-    .eq("reviewer_id", user.id)
-    .in("ride_id", rideIds);
-
-  if (reviewsError) throw new Error(reviewsError.message);
-
-  const result: AcceptedRider[] = [];
-
-  for (const request of requests) {
-    if (
-      result.some(
-        (item) =>
-          item.rideId === request.ride_id && item.id === request.rider_id,
-      )
-    ) {
-      continue;
-    }
-
-    const profile = (profiles ?? []).find(
-      (item) => item.id === request.rider_id,
-    );
-
-    const rated = (reviews ?? []).some(
-      (review) =>
-        review.ride_id === request.ride_id &&
-        review.reviewed_user_id === request.rider_id,
-    );
-
-    result.push({
-      id: request.rider_id,
-      rideId: request.ride_id,
-      name: profile?.full_name?.trim() || "Uni Carpool User",
-      rated,
-    });
-  }
-
-  return result;
 }
 
 export default function MyRidesScreen() {

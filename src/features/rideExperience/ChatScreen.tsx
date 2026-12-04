@@ -1,4 +1,3 @@
-import { supabase } from "@/lib/supabase";
 import type { RootStackParamList } from "@/navigation/AppNavigator";
 import { Ionicons } from "@expo/vector-icons";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
@@ -11,17 +10,13 @@ import {
   TextInput,
   View,
 } from "react-native";
+import {
+  getConversation,
+  sendChatMessage,
+  type ChatMessage,
+} from "./rideExperienceApi";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Chat">;
-
-type ChatMessage = {
-  id: string;
-  ride_id: string;
-  sender_id: string;
-  receiver_id: string;
-  content: string;
-  created_at: string;
-};
 
 export default function ChatScreen({ navigation, route }: Props) {
   const rideId = route.params?.rideId;
@@ -41,11 +36,6 @@ export default function ChatScreen({ navigation, route }: Props) {
 
     async function loadMessages() {
       try {
-        const {
-          data: { user },
-          error: authError,
-        } = await supabase.auth.getUser();
-
         if (!active) return;
 
         setLoading(true);
@@ -55,30 +45,11 @@ export default function ChatScreen({ navigation, route }: Props) {
           throw new Error("Please open a conversation from Messages.");
         }
 
-        if (authError) throw authError;
-
-        if (!user) {
-          throw new Error("Please log in to view your messages.");
-        }
-
-        setUserId(user.id);
-
-        const { data, error: messagesError } = await supabase
-          .from("messages")
-          .select("id, ride_id, sender_id, receiver_id, content, created_at")
-          .eq("ride_id", rideId)
-          .order("created_at", { ascending: true });
-
-        if (messagesError) throw messagesError;
-
-        const conversationMessages = (data ?? []).filter(
-          (item) =>
-            (item.sender_id === user.id && item.receiver_id === otherUserId) ||
-            (item.sender_id === otherUserId && item.receiver_id === user.id),
-        );
+        const result = await getConversation(rideId, otherUserId);
 
         if (active) {
-          setMessages(conversationMessages);
+          setUserId(result.userId);
+          setMessages(result.messages);
         }
       } catch (err) {
         if (active) {
@@ -118,14 +89,7 @@ export default function ChatScreen({ navigation, route }: Props) {
     setError("");
 
     try {
-      const { error: sendError } = await supabase.from("messages").insert({
-        ride_id: rideId,
-        sender_id: userId,
-        receiver_id: otherUserId,
-        content: text,
-      });
-
-      if (sendError) throw sendError;
+      await sendChatMessage(rideId, userId, otherUserId, text);
 
       setMessage("");
       refreshMessages();

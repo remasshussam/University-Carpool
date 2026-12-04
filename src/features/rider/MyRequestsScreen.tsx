@@ -1,4 +1,3 @@
-import { supabase } from "@/lib/supabase";
 import { Ionicons } from "@expo/vector-icons";
 import { useFocusEffect } from "@react-navigation/native";
 import { useCallback, useState } from "react";
@@ -10,21 +9,12 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { cancelRideRequest } from "./riderApi";
-
-type Status = "pending" | "accepted" | "rejected" | "cancelled";
-
-type DisplayRequest = {
-  id: string;
-  rideId: string;
-  driver: string;
-  from: string;
-  to: string;
-  date: string;
-  time: string;
-  fare: number;
-  status: Status;
-};
+import {
+  cancelRideRequest,
+  getMyRequests,
+  type DisplayRequest,
+  type Status,
+} from "./riderApi";
 
 const tabs: Status[] = ["pending", "accepted", "rejected", "cancelled"];
 
@@ -50,107 +40,7 @@ export default function MyRequestsScreen() {
     setError("");
 
     try {
-      const {
-        data: { user },
-        error: authError,
-      } = await supabase.auth.getUser();
-
-      if (authError) {
-        throw new Error(authError.message);
-      }
-
-      if (!user) {
-        throw new Error("Please log in to view your requests.");
-      }
-
-      const { data: requestData, error: requestError } = await supabase
-        .from("ride_requests")
-        .select("id, ride_id, status, created_at")
-        .eq("rider_id", user.id)
-        .order("created_at", { ascending: false });
-
-      if (requestError) {
-        throw new Error(requestError.message);
-      }
-
-      const savedRequests = requestData ?? [];
-
-      if (savedRequests.length === 0) {
-        if (isActive()) {
-          setRealRequests([]);
-        }
-        return;
-      }
-
-      const rideIds = savedRequests.map((request) => request.ride_id);
-
-      const { data: rideData, error: rideError } = await supabase
-        .from("rides")
-        .select(
-          "id, driver_id, pickup_point, dropoff_point, departure_time, fare",
-        )
-        .in("id", rideIds);
-
-      if (rideError) {
-        throw new Error(rideError.message);
-      }
-
-      const savedRides = rideData ?? [];
-      const driverIds = savedRides.map((ride) => ride.driver_id);
-
-      let driverProfiles: {
-        id: string;
-        full_name: string | null;
-      }[] = [];
-
-      if (driverIds.length > 0) {
-        const { data: profileData, error: profileError } = await supabase
-          .from("profiles")
-          .select("id, full_name")
-          .in("id", driverIds);
-
-        if (profileError) {
-          throw new Error(profileError.message);
-        }
-
-        driverProfiles = profileData ?? [];
-      }
-
-      const results: DisplayRequest[] = savedRequests.map((request) => {
-        const ride = savedRides.find((item) => item.id === request.ride_id);
-
-        const profile = driverProfiles.find(
-          (item) => item.id === ride?.driver_id,
-        );
-
-        const date = ride ? new Date(ride.departure_time) : null;
-
-        const status: Status =
-          request.status === "canceled" || request.status === "cancelled"
-            ? "cancelled"
-            : request.status === "accepted"
-              ? "accepted"
-              : request.status === "rejected"
-                ? "rejected"
-                : "pending";
-
-        return {
-          id: request.id,
-          rideId: request.ride_id,
-          driver: profile?.full_name?.trim() || "Driver",
-          from: ride?.pickup_point ?? "Unavailable",
-          to: ride?.dropoff_point ?? "Unavailable",
-          date: date ? date.toLocaleDateString() : "-",
-          time: date
-            ? date.toLocaleTimeString([], {
-                hour: "2-digit",
-                minute: "2-digit",
-              })
-            : "-",
-          fare: ride?.fare ?? 0,
-          status,
-        };
-      });
+      const results = await getMyRequests();
 
       if (isActive()) {
         setRealRequests(results);

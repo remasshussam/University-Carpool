@@ -1,4 +1,3 @@
-import { supabase } from "@/lib/supabase";
 import { navigationRef } from "@/navigation/navigationRef";
 import { Ionicons } from "@expo/vector-icons";
 import { useFocusEffect } from "@react-navigation/native";
@@ -11,21 +10,15 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import {
+  getMyNotifications,
+  markAllNotificationsRead,
+  markNotificationRead,
+  type Notification,
+} from "./riderApi";
 
 type Props = {
   onBackPress: () => void;
-};
-
-type Notification = {
-  id: string;
-  user_id: string;
-  title: string;
-  body: string;
-  type: string;
-  ride_id: string | null;
-  request_id: string | null;
-  is_read: boolean;
-  created_at: string;
 };
 
 type Tab = "Read" | "Unread";
@@ -40,34 +33,16 @@ export default function NotificationsScreen({ onBackPress }: Props) {
   const loadNotifications = useCallback(
     async (isActive: () => boolean = () => true) => {
       try {
-        const {
-          data: { user },
-          error: authError,
-        } = await supabase.auth.getUser();
-
         if (!isActive()) return;
 
         setLoading(true);
         setError("");
 
-        if (authError) throw authError;
-
-        if (!user) {
-          throw new Error("Please log in to view notifications.");
-        }
-
-        setUserId(user.id);
-
-        const { data, error: notificationsError } = await supabase
-          .from("notifications")
-          .select("*")
-          .eq("user_id", user.id)
-          .order("created_at", { ascending: false });
-
-        if (notificationsError) throw notificationsError;
+        const result = await getMyNotifications();
 
         if (isActive()) {
-          setNotifications((data ?? []) as Notification[]);
+          setUserId(result.userId);
+          setNotifications(result.notifications);
         }
       } catch (err) {
         if (isActive()) {
@@ -107,13 +82,7 @@ export default function NotificationsScreen({ onBackPress }: Props) {
     if (!userId) return;
 
     try {
-      const { error: updateError } = await supabase
-        .from("notifications")
-        .update({ is_read: true })
-        .eq("id", id)
-        .eq("user_id", userId);
-
-      if (updateError) throw updateError;
+      await markNotificationRead(id, userId);
 
       setNotifications((current) =>
         current.map((item) =>
@@ -131,13 +100,7 @@ export default function NotificationsScreen({ onBackPress }: Props) {
     if (!userId) return;
 
     try {
-      const { error: updateError } = await supabase
-        .from("notifications")
-        .update({ is_read: true })
-        .eq("user_id", userId)
-        .eq("is_read", false);
-
-      if (updateError) throw updateError;
+      await markAllNotificationsRead(userId);
 
       setNotifications((current) =>
         current.map((item) => ({

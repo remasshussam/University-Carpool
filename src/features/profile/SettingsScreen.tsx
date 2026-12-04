@@ -20,6 +20,8 @@ import {
   type Settings,
 } from "./settingsApi";
 import { showDialog } from "@/components/AppDialog";
+import { logoutToLogin } from "@/navigation/navigationRef";
+import { deleteMyAccount } from "./profileApi";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Settings">;
 type IconName = ComponentProps<typeof Ionicons>["name"];
@@ -73,7 +75,7 @@ const MODALS: Record<
     circle: "bg-red-500",
     title: "Delete Account?",
     message:
-      "Account deletion is not available yet. Your account and data will not be deleted.",
+      "This will permanently remove your profile, rides, requests, messages and ratings. This cannot be undone.",
   },
 };
 
@@ -83,6 +85,7 @@ export default function SettingsScreen({ navigation }: Props) {
   const [saving, setSaving] = useState(false);
   const [modal, setModal] = useState<ModalType | null>(null);
   const [confirmText, setConfirmText] = useState("");
+  const [deleting, setDeleting] = useState(false);
 
   const canDelete = confirmText.trim() === "DELETE";
 
@@ -148,17 +151,37 @@ export default function SettingsScreen({ navigation }: Props) {
     setConfirmText("");
   }
 
-  function handleDelete() {
-    if (!canDelete) return;
+  async function handleDelete() {
+    if (!canDelete || deleting) return;
 
-    closeModal();
+    setDeleting(true);
 
-    showDialog({
-      tone: "info",
-      title: "Delete Account",
-      message:
-        "Account deletion is not available yet. Your account has not been deleted.",
-    });
+    try {
+      await deleteMyAccount();
+      closeModal();
+
+      showDialog({
+        tone: "success",
+        title: "Account Deleted",
+        message: "Your account and data have been removed.",
+        primaryLabel: "OK",
+        dismissible: false,
+        onPrimary: () => void logoutToLogin(),
+      });
+    } catch (error) {
+      closeModal();
+
+      showDialog({
+        tone: "error",
+        title: "Delete Account",
+        message:
+          error instanceof Error
+            ? error.message
+            : "Could not delete your account. Please try again.",
+      });
+    } finally {
+      setDeleting(false);
+    }
   }
 
   return (
@@ -270,7 +293,7 @@ export default function SettingsScreen({ navigation }: Props) {
             Delete Account
           </Text>
           <Text className="text-xs text-gray-500">
-            Account deletion is not available yet
+            Permanently remove your account and data
           </Text>
         </View>
       </Pressable>
@@ -326,14 +349,18 @@ export default function SettingsScreen({ navigation }: Props) {
 
                     <Pressable
                       className={`flex-1 bg-red-500 rounded-2xl py-3 items-center active:opacity-70 ${
-                        canDelete ? "" : "opacity-40"
+                        canDelete && !deleting ? "" : "opacity-40"
                       }`}
-                      onPress={handleDelete}
-                      disabled={!canDelete}
+                      onPress={() => void handleDelete()}
+                      disabled={!canDelete || deleting}
                     >
-                      <Text className="text-base font-semibold text-white">
-                        Delete
-                      </Text>
+                      {deleting ? (
+                        <ActivityIndicator color="#FFFFFF" />
+                      ) : (
+                        <Text className="text-base font-semibold text-white">
+                          Delete
+                        </Text>
+                      )}
                     </Pressable>
                   </View>
                 </>

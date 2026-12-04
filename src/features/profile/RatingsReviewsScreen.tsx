@@ -1,4 +1,3 @@
-import { supabase } from "@/lib/supabase";
 import { Ionicons } from "@expo/vector-icons";
 import { useFocusEffect } from "@react-navigation/native";
 import { useCallback, useState } from "react";
@@ -9,22 +8,9 @@ import {
   Text,
   View,
 } from "react-native";
-import { getInitials } from "./profileApi";
+import { fetchMyReviews, getInitials, type DisplayReview } from "./profileApi";
 
 type Filter = "All" | 5 | 4 | 3;
-
-type SavedReview = {
-  id: string;
-  reviewer_id: string;
-  stars: number;
-  comment: string;
-  created_at: string;
-};
-
-type DisplayReview = SavedReview & {
-  from: string;
-  date: string;
-};
 
 const FILTERS: Filter[] = ["All", 5, 4, 3];
 
@@ -58,65 +44,7 @@ export default function RatingsReviewsScreen() {
         setError("");
 
         try {
-          const {
-            data: { user },
-            error: authError,
-          } = await supabase.auth.getUser();
-
-          if (authError) {
-            throw new Error(authError.message);
-          }
-
-          if (!user) {
-            throw new Error("Please log in to view your reviews.");
-          }
-
-          const { data, error: reviewsError } = await supabase
-            .from("reviews")
-            .select("id, reviewer_id, stars, comment, created_at")
-            .eq("reviewed_user_id", user.id)
-            .order("created_at", { ascending: false });
-
-          if (reviewsError) {
-            throw new Error(reviewsError.message);
-          }
-
-          const savedReviews = (data ?? []) as SavedReview[];
-          const reviewerIds = savedReviews.map((review) => review.reviewer_id);
-
-          let profiles: {
-            id: string;
-            full_name: string | null;
-          }[] = [];
-
-          if (reviewerIds.length > 0) {
-            const { data: profileData, error: profileError } = await supabase
-              .from("profiles")
-              .select("id, full_name")
-              .in("id", reviewerIds);
-
-            if (profileError) {
-              throw new Error(profileError.message);
-            }
-
-            profiles = profileData ?? [];
-          }
-
-          const result: DisplayReview[] = savedReviews.map((review) => {
-            const profile = profiles.find(
-              (item) => item.id === review.reviewer_id,
-            );
-
-            return {
-              ...review,
-              from: profile?.full_name || "Uni Carpool User",
-              date: new Date(review.created_at).toLocaleDateString("en-US", {
-                month: "short",
-                day: "numeric",
-                year: "numeric",
-              }),
-            };
-          });
+          const result = await fetchMyReviews();
 
           if (active) {
             setReviews(result);

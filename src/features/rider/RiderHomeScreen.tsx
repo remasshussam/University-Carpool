@@ -1,4 +1,3 @@
-import { supabase } from "@/lib/supabase";
 import { Ionicons } from "@expo/vector-icons";
 import { useFocusEffect } from "@react-navigation/native";
 import { useCallback, useState } from "react";
@@ -10,32 +9,12 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { getHomeRides, type HomeRide } from "./riderApi";
 
 type Props = {
   onSearchPress: () => void;
   onRidePress: (rideId: number | string) => void;
   onNotificationPress: () => void;
-};
-
-type HomeRide = {
-  id: string;
-  driver: string;
-  rating: number | null;
-  from: string;
-  to: string;
-  departureTime: string;
-  price: number;
-  seats: number;
-};
-
-type RideRow = {
-  id: string;
-  driver_id: string;
-  pickup_point: string;
-  dropoff_point: string;
-  departure_time: string;
-  fare: number;
-  available_seats: number;
 };
 
 export default function RiderHomeScreen({
@@ -54,87 +33,7 @@ export default function RiderHomeScreen({
     setError(null);
 
     try {
-      const { data, error: ridesError } = await supabase
-        .from("rides")
-        .select(
-          "id, driver_id, pickup_point, dropoff_point, departure_time, fare, available_seats",
-        )
-        .eq("status", "active")
-        .gt("departure_time", new Date().toISOString())
-        .gt("available_seats", 0)
-        .order("departure_time", { ascending: true });
-
-      if (ridesError) {
-        throw new Error(ridesError.message);
-      }
-
-      const availableRides = (data ?? []) as RideRow[];
-      const driverIds = availableRides.map((ride) => ride.driver_id);
-
-      let profiles: {
-        id: string;
-        full_name: string | null;
-      }[] = [];
-
-      let reviews: {
-        reviewed_user_id: string;
-        stars: number;
-      }[] = [];
-
-      if (driverIds.length > 0) {
-        const { data: profileData, error: profileError } = await supabase
-          .from("profiles")
-          .select("id, full_name")
-          .in("id", driverIds);
-
-        if (profileError) {
-          throw new Error(profileError.message);
-        }
-
-        profiles = profileData ?? [];
-
-        const { data: reviewData, error: reviewError } = await supabase
-          .from("reviews")
-          .select("reviewed_user_id, stars")
-          .in("reviewed_user_id", driverIds);
-
-        if (reviewError) {
-          throw new Error(reviewError.message);
-        }
-
-        reviews = reviewData ?? [];
-      }
-
-      const formattedRides: HomeRide[] = availableRides.map((ride) => {
-        const profile = profiles.find((item) => item.id === ride.driver_id);
-
-        let totalRating = 0;
-        let ratingCount = 0;
-
-        for (const review of reviews) {
-          if (review.reviewed_user_id === ride.driver_id) {
-            totalRating = totalRating + review.stars;
-            ratingCount = ratingCount + 1;
-          }
-        }
-
-        let rating: number | null = null;
-
-        if (ratingCount > 0) {
-          rating = totalRating / ratingCount;
-        }
-
-        return {
-          id: ride.id,
-          driver: profile?.full_name?.trim() || "Uni Carpool Driver",
-          rating,
-          from: ride.pickup_point,
-          to: ride.dropoff_point,
-          departureTime: ride.departure_time,
-          price: Number(ride.fare),
-          seats: ride.available_seats,
-        };
-      });
+      const formattedRides = await getHomeRides();
 
       if (isActive()) {
         setRides(formattedRides);

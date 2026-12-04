@@ -26,10 +26,10 @@ type DialogOptions = {
 type ActiveDialog = DialogOptions & { id: number };
 
 const toneStyles: Record<DialogTone, { background: string; icon: keyof typeof Ionicons.glyphMap }> = {
-  success: { background: '#00A878', icon: 'checkmark' },
+  success: { background: '#1A9A4A', icon: 'checkmark' },
   error: { background: '#EF4444', icon: 'close' },
   warning: { background: '#F59E0B', icon: 'warning' },
-  info: { background: '#14213D', icon: 'information' },
+  info: { background: '#0B3C4D', icon: 'information' },
 };
 
 let nextId = 0;
@@ -124,7 +124,7 @@ export function DialogHost() {
 
   const tone = toneStyles[dialog?.tone ?? 'info'];
   const primaryLabel = dialog?.primaryLabel ?? 'OK';
-  const primaryColor = dialog?.destructive ? '#EF4444' : '#00A878';
+  const primaryColor = dialog?.destructive ? '#EF4444' : '#1A9A4A';
 
   return (
     <Modal
@@ -152,31 +152,40 @@ export function DialogHost() {
         {dialog ? (
           <View style={styles.card} onStartShouldSetResponder={() => true}>
             <View style={[styles.icon, { backgroundColor: tone.background }]}>
-              <Ionicons name={tone.icon} size={34} color="#FFFFFF" />
+              <Ionicons name={tone.icon} size={28} color="#FFFFFF" />
             </View>
             <Text style={styles.title}>{dialog.title}</Text>
             {dialog.message ? <Text style={styles.message}>{dialog.message}</Text> : null}
-            <Pressable
-              accessibilityRole="button"
-              accessibilityState={{ disabled: busy, busy }}
-              disabled={busy}
-              onPress={() => void run(dialog.onPrimary)}
-              style={[styles.primaryButton, { backgroundColor: primaryColor, opacity: busy ? 0.7 : 1 }]}>
-              {busy ? (
-                <ActivityIndicator color="#FFFFFF" />
-              ) : (
-                <Text style={styles.primaryLabel}>{primaryLabel}</Text>
-              )}
-            </Pressable>
-            {dialog.secondaryLabel ? (
+            <View style={styles.buttons}>
+              {dialog.secondaryLabel ? (
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={busy}
+                  onPress={() => void run(dialog.onSecondary)}
+                  style={({ pressed }) => [
+                    styles.button,
+                    styles.secondaryButton,
+                    { opacity: pressed ? 0.7 : 1 },
+                  ]}>
+                  <Text style={styles.secondaryLabel}>{dialog.secondaryLabel}</Text>
+                </Pressable>
+              ) : null}
               <Pressable
                 accessibilityRole="button"
+                accessibilityState={{ disabled: busy, busy }}
                 disabled={busy}
-                onPress={() => void run(dialog.onSecondary)}
-                style={styles.secondaryButton}>
-                <Text style={styles.secondaryLabel}>{dialog.secondaryLabel}</Text>
+                onPress={() => void run(dialog.onPrimary)}
+                style={({ pressed }) => [
+                  styles.button,
+                  { backgroundColor: primaryColor, opacity: busy || pressed ? 0.7 : 1 },
+                ]}>
+                {busy ? (
+                  <ActivityIndicator color="#FFFFFF" />
+                ) : (
+                  <Text style={styles.primaryLabel}>{primaryLabel}</Text>
+                )}
               </Pressable>
-            ) : null}
+            </View>
           </View>
         ) : null}
       </View>
@@ -189,7 +198,7 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 24,
+    paddingHorizontal: 32,
   },
   scrim: {
     position: 'absolute',
@@ -197,51 +206,54 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     left: 0,
-    backgroundColor: 'rgba(75, 85, 99, 0.5)',
+    backgroundColor: 'rgba(0, 0, 0, 0.4)',
   },
   card: {
     width: '100%',
     maxWidth: 400,
-    borderRadius: 28,
+    alignItems: 'center',
+    borderRadius: 24,
     backgroundColor: '#FFFFFF',
-    paddingTop: 32,
+    paddingVertical: 28,
     paddingHorizontal: 24,
-    paddingBottom: 24,
-    shadowColor: '#14213D',
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.16,
-    shadowRadius: 24,
-    elevation: 12,
   },
   icon: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
+    width: 56,
+    height: 56,
+    borderRadius: 28,
     alignItems: 'center',
     justifyContent: 'center',
-    alignSelf: 'center',
-    marginBottom: 18,
+    marginBottom: 16,
   },
   title: {
     textAlign: 'center',
-    fontSize: 22,
-    lineHeight: 28,
+    fontSize: 18,
+    lineHeight: 26,
     fontWeight: '700',
-    color: '#14213D',
+    color: '#0B3C4D',
   },
   message: {
-    marginTop: 10,
+    marginTop: 8,
     textAlign: 'center',
-    fontSize: 15,
-    lineHeight: 22,
-    color: '#8B95A8',
+    fontSize: 14,
+    lineHeight: 20,
+    color: '#6B7280',
   },
-  primaryButton: {
+  buttons: {
+    flexDirection: 'row',
+    width: '100%',
     marginTop: 24,
-    height: 56,
-    borderRadius: 18,
+    gap: 8,
+  },
+  button: {
+    flex: 1,
+    paddingVertical: 12,
+    borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  secondaryButton: {
+    backgroundColor: '#F3F4F6',
   },
   primaryLabel: {
     textAlign: 'center',
@@ -249,20 +261,10 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: '#FFFFFF',
   },
-  secondaryButton: {
-    marginTop: 12,
-    height: 56,
-    borderRadius: 18,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: '#E5E7EB',
-    backgroundColor: '#FFFFFF',
-  },
   secondaryLabel: {
     textAlign: 'center',
     fontSize: 16,
     fontWeight: '600',
-    color: '#14213D',
+    color: '#374151',
   },
 });
