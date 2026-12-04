@@ -1,4 +1,5 @@
 import { supabase } from "@/lib/supabase";
+import { formatChatTime, getInitials } from "./rideExperienceHelpers";
 
 export type ChatMessage = {
   id: string;
@@ -174,10 +175,7 @@ export async function getMyChats(): Promise<Chat[]> {
 
     const name = profile?.full_name || "Uni Carpool User";
 
-    const words = name.trim().split(" ");
-    const initials = (
-      words[0]?.charAt(0) + (words[1]?.charAt(0) || "")
-    ).toUpperCase();
+    const initials = getInitials(name);
 
     const lastMessage = (messages ?? []).find(
       (item) =>
@@ -195,13 +193,7 @@ export async function getMyChats(): Promise<Chat[]> {
       name,
       initials,
       message: lastMessage?.content || "Start a conversation",
-      time: lastMessage
-        ? new Date(lastMessage.created_at).toLocaleTimeString("en-US", {
-            timeZone: "Africa/Cairo",
-            hour: "numeric",
-            minute: "2-digit",
-          })
-        : "",
+      time: formatChatTime(lastMessage?.created_at),
       lastMessageTime: lastMessage?.created_at || "",
     });
   }

@@ -22,6 +22,7 @@ import {
   type AcceptedRider,
   type RideDetails,
 } from "./rideExperienceApi";
+import { canCompleteRide } from "./rideExperienceHelpers";
 import type { RootStackParamList } from "@/navigation/navigationRef";
 import { formatRideDate, formatRideTime, formatFare } from "@/lib/formatters";
 
@@ -72,13 +73,7 @@ export default function RideCompletionScreen() {
     }, [loadRide]),
   );
 
-  const departureTime = ride ? new Date(ride.departure_time).getTime() : NaN;
-
-  const canComplete =
-    !!ride &&
-    ride.status === "active" &&
-    !Number.isNaN(departureTime) &&
-    departureTime <= currentTime;
+  const canComplete = canCompleteRide(ride, currentTime);
 
   async function completeRide() {
     if (!ride || !canComplete || completing) {
