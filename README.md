@@ -1,56 +1,134 @@
-# Welcome to your Expo app 👋
+# University Carpool 🚗
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+A university carpooling mobile app built with **React Native (Expo)** and **Supabase**.
+Drivers offer rides to and from campus, and riders search for rides, request seats, chat and rate each other.
 
-## Get started
+## Features
 
-1. Install dependencies
+| Feature | Folder | What it does |
+|---|---|---|
+| Login & Sign up | `src/features/auth` | Sign up, log in, forgot password (email code), role picker (driver / rider) |
+| Driver | `src/features/driver` | Create, edit and cancel rides, manage seat requests, my rides |
+| Rider | `src/features/rider` | Search rides, ride details with map, request a seat, my requests, notifications |
+| Ride Experience | `src/features/rideExperience` | Upcoming ride, chat, notifications, ride completion |
+| Profile | `src/features/profile` | Edit profile, change password, ratings & reviews, ride history, settings |
 
-   ```bash
-   npm install
-   ```
+## Tech stack
 
-2. Start the app
+- Expo SDK 58 / React Native 0.88 / TypeScript
+- React Navigation (`src/navigation/AppNavigator.tsx`)
+- NativeWind (Tailwind CSS)
+- Supabase (Auth + Postgres database), client in `src/lib/supabase.ts`
+- Google Maps through `react-native-maps` and `expo-location`
+- Jest + `@swc/jest` for unit tests
 
-   ```bash
-   npx expo start
-   ```
+## How to run the project
 
-In the output, you'll find options to open the app in a
+### 1. Requirements
 
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
+- [Node.js](https://nodejs.org) (LTS version) and npm
+- Git
+- The **Expo Go** app on your phone, or an Android emulator
 
-You can start developing by editing the files inside the **src/app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
+### 2. Clone and install
 
 ```bash
-npm run reset-project
+git clone https://github.com/remasshussam/University-Carpool.git
+cd University-Carpool
+npm install
 ```
 
-This command will move the starter code to the **example** directory and create a blank **src/app** directory where you can start developing.
+### 3. Create the `.env` file
 
-### Other setup steps
+Create a file called `.env` in the project root folder (next to `package.json`) with these keys:
 
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
+```env
+EXPO_PUBLIC_SUPABASE_URL=your-supabase-project-url
+EXPO_PUBLIC_SUPABASE_ANON_KEY=your-supabase-anon-key
+GOOGLE_MAPS_API_KEY=your-google-maps-api-key
+```
 
-## Learn more
+- `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_ANON_KEY`: from **Supabase → Project Settings → API**.
+  (`EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` also works instead of the anon key.)
+- `GOOGLE_MAPS_API_KEY`: used by `app.config.js` for the maps. Without it the app still runs, but maps will not load.
 
-To learn more about developing your project with Expo, look at the following resources:
+> ⚠️ `.env` is in `.gitignore`. **Never commit it** to GitHub. Ask the team for the values.
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+### 4. Set up the database (Supabase)
 
-## Join the community
+In **Supabase → SQL Editor**, run the files in `supabase/migrations/` **in this order** (oldest first):
 
-Join our community of developers creating universal apps.
+1. `20241022_driver_feature.sql`: main tables (profiles, rides, requests, ...)
+2. `20261127_rider_cancel_request.sql`
+3. `20261127170000_create_reviews.sql`
+4. `20261128090000_profile_details.sql`
+5. `20261130090000_create_messages.sql`
+6. `20261130100000_update_average_rating.sql`
+7. `20261130110000_delete_own_account.sql`
+8. `20261205_driver_complete_ride.sql`: `driver_complete_ride` function used by the Ride Completion screen
 
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+If you use the Supabase CLI instead, you can run `npx supabase db push`.
+
+### 5. Start the app
+
+```bash
+npx expo start
+```
+
+Then:
+- scan the QR code with **Expo Go** (Android) or the Camera app (iOS), or
+- press `a` to open the Android emulator, or `w` to open it in the browser.
+
+If something looks broken after pulling new changes, try `npx expo start -c` to clear the cache.
+
+## Running the tests
+
+```bash
+npx jest
+```
+
+Test files are next to the code they test (`*.test.ts`), for example:
+- `src/features/driver/rideValidation.test.ts`
+- `src/features/driver/rideForm.test.ts`
+- `src/features/rider/rideSearch.test.ts`
+- `src/features/profile/passwordValidation.test.ts`
+- `src/features/rideExperience/rideExperienceHelpers.test.ts`
+
+## Other useful commands
+
+```bash
+npx expo lint        # lint the code
+npx tsc --noEmit     # type check
+npx expo-doctor      # check for dependency problems
+```
+
+## Project structure
+
+```
+University-Carpool/
+├── App.tsx                  # app entry
+├── app.config.js            # adds the Google Maps key from .env
+├── src/
+│   ├── components/          # shared UI (AppButton, AppInput, RideCard, ...)
+│   ├── features/            # one folder per feature (auth, driver, rider, rideExperience, profile)
+│   ├── lib/                 # supabase client, formatters, database types
+│   └── navigation/          # React Navigation setup
+└── supabase/migrations/     # SQL files for the database
+```
+
+## Team workflow
+
+```bash
+git checkout main
+git pull
+# make your change and test it
+git add -A
+git commit -m "short description of the change"
+git push
+```
+
+Always `git pull` before you start, and never use `git push --force`.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
